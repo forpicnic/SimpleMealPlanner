@@ -44,17 +44,70 @@ const tagOptions = {
 const daysOfWeek = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
 const MealPlanner = () => {
-  // State declarations
-    const [recipes, setRecipes] = useState(() => {
-        const savedRecipes = localStorage.getItem('recipes');
-        if (savedRecipes) {
-          return JSON.parse(savedRecipes).map(recipe => ({
-            ...recipe,
-            image: recipe.image && typeof recipe.image === 'string' ? recipe.image : null
-          }));
+  const getRandomRecipe = (mealTime, mealDay) => {
+    const filteredRecipes = recipes.filter(recipe => 
+      recipe.tags.mealTime === mealTime && recipe.tags.mealDay === mealDay
+    );
+    return filteredRecipes.length > 0 
+      ? filteredRecipes[Math.floor(Math.random() * filteredRecipes.length)] 
+      : null;
+  };
+
+  const generateWeeklyPlan = (recipeList) => {
+    const newWeeklyPlan = {};
+    const usedLunchRecipes = new Set();
+  
+    daysOfWeek.forEach(day => {
+      const isWeekend = day === 'Saturday' || day === 'Sunday';
+      const dayType = isWeekend ? 'Weekend' : 'Weekday';
+  
+      // For breakfast and dinner, keep the existing logic
+      const breakfast = getRandomRecipe('Breakfast', dayType);
+      const dinner = getRandomRecipe('Dinner', dayType);
+  
+      // For lunch, ensure we don't repeat recipes
+      let lunch;
+      const availableLunchRecipes = recipes.filter(recipe => 
+        recipe.tags.mealTime === 'Lunch' && 
+        recipe.tags.mealDay === dayType &&
+        !usedLunchRecipes.has(recipe.id)
+      );
+  
+      if (availableLunchRecipes.length > 0) {
+        lunch = availableLunchRecipes[Math.floor(Math.random() * availableLunchRecipes.length)];
+        if (lunch && lunch.id) {  // Add this check
+          usedLunchRecipes.add(lunch.id);
         }
-        return [];
+      } else {
+        lunch = getRandomRecipe('Lunch', dayType);
+        if (lunch && lunch.id) {  // Add this check
+          usedLunchRecipes.clear();
+          usedLunchRecipes.add(lunch.id);
+        }
+      }
+  
+      newWeeklyPlan[day] = {
+        Breakfast: breakfast,
+        Lunch: lunch,
+        Dinner: dinner
+      };
     });
+    
+    return newWeeklyPlan;
+  };
+  
+  
+  // State declarations
+  const [recipes, setRecipes] = useState(() => {
+      const savedRecipes = localStorage.getItem('recipes');
+      if (savedRecipes) {
+        return JSON.parse(savedRecipes).map(recipe => ({
+          ...recipe,
+          image: recipe.image && typeof recipe.image === 'string' ? recipe.image : null
+        }));
+      }
+      return [];
+  });
 
   const [weeklyPlan, setWeeklyPlan] = useState(() => {
     const storedPlan = localStorage.getItem('weeklyPlan');
@@ -201,46 +254,6 @@ const MealPlanner = () => {
     });
   };
 
-  const generateWeeklyPlan = (recipeList) => {
-    const newWeeklyPlan = {};
-    const usedLunchRecipes = new Set();
-  
-    daysOfWeek.forEach(day => {
-      const isWeekend = day === 'Saturday' || day === 'Sunday';
-      const dayType = isWeekend ? 'Weekend' : 'Weekday';
-  
-      // For breakfast and dinner, keep the existing logic
-      const breakfast = getRandomRecipe('Breakfast', dayType);
-      const dinner = getRandomRecipe('Dinner', dayType);
-  
-      // For lunch, ensure we don't repeat recipes
-      let lunch;
-      const availableLunchRecipes = recipes.filter(recipe => 
-        recipe.tags.mealTime === 'Lunch' && 
-        recipe.tags.mealDay === dayType &&
-        !usedLunchRecipes.has(recipe.id)
-      );
-  
-      if (availableLunchRecipes.length > 0) {
-        lunch = availableLunchRecipes[Math.floor(Math.random() * availableLunchRecipes.length)];
-        usedLunchRecipes.add(lunch.id);
-      } else {
-        // If we've used all recipes, reset and choose from all lunch recipes
-        lunch = getRandomRecipe('Lunch', dayType);
-        usedLunchRecipes.clear();
-        usedLunchRecipes.add(lunch.id);
-      }
-  
-      newWeeklyPlan[day] = {
-        Breakfast: breakfast,
-        Lunch: lunch,
-        Dinner: dinner
-      };
-    });
-    
-    return newWeeklyPlan;
-  };
-
   const handleReshuffleWeeklyPlan = () => {
     const newPlan = generateWeeklyPlan(recipes);
     setWeeklyPlan(newPlan);
@@ -251,14 +264,7 @@ const MealPlanner = () => {
     setIsDialogOpen(true);
   };
 
-  const getRandomRecipe = (mealTime, mealDay) => {
-    const filteredRecipes = recipes.filter(recipe => 
-      recipe.tags.mealTime === mealTime && recipe.tags.mealDay === mealDay
-    );
-    return filteredRecipes.length > 0 
-      ? filteredRecipes[Math.floor(Math.random() * filteredRecipes.length)] 
-      : null;
-  };
+  
 
   const reshuffleWeeklyPlan = () => {
     generateWeeklyPlan();
@@ -409,12 +415,12 @@ const WeeklyPlanView = ({ weeklyPlan, handleReshuffleWeeklyPlan }) => {
     handleTagChange, 
     handleSaveRecipe, 
     exportRecipes, 
-    importRecipes, 
     handleEditRecipe 
   }) => {
 
     const [scrollPosition, setScrollPosition] = useState(0);
     const dialogRef = useRef(null);
+    const fileInputRef = useRef(null);  
   
     const openDialog = () => {
       setScrollPosition(window.pageYOffset);
@@ -424,6 +430,26 @@ const WeeklyPlanView = ({ weeklyPlan, handleReshuffleWeeklyPlan }) => {
     const closeDialog = () => {
       setIsDialogOpen(false);
     };
+
+    const handleImportRecipes = (event) => {
+      console.log("Import function triggered"); // Debug log
+      const file = event.target.files[0];
+      if (file) {
+          console.log("File selected:", file.name); // Debug log
+          const reader = new FileReader();
+          reader.onload = (e) => {
+              try {
+                  const importedRecipes = JSON.parse(e.target.result);
+                  console.log("Imported recipes:", importedRecipes); // Debug log
+                  setRecipes(prevRecipes => [...prevRecipes, ...importedRecipes]);
+              } catch (error) {
+                  console.error('Error parsing JSON:', error);
+                  alert('Error importing recipes. Please make sure the file is a valid JSON.');
+              }
+          };
+          reader.readAsText(file);
+      }
+  };
   
     useEffect(() => {
       if (!isDialogOpen) {
@@ -443,19 +469,25 @@ const WeeklyPlanView = ({ weeklyPlan, handleReshuffleWeeklyPlan }) => {
           <Button variant="ghost" className="mb-4" onClick={exportRecipes}>
                 Export Recipes
           </Button>
-            
-          <label className="mb-4">
-                <Button variant="ghost" as="span">
-                    Import Recipes
-                </Button>
-                <input
-                type="file"
-                accept=".json"
-                style={{ display: 'none' }}
-                onChange={importRecipes}
-                />
-          </label>
-        </div>
+
+          <div>
+              <input
+                  type="file"
+                  id="recipe-import"
+                  accept=".json"
+                  onChange={handleImportRecipes}
+                  style={{ display: 'none' }}
+                  ref={fileInputRef}
+              />
+              <Button 
+                  variant="ghost" 
+                  className="mb-4" 
+                  onClick={() => fileInputRef.current?.click()}
+              >
+                  Import Recipes
+              </Button>
+          </div>
+      </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
             {recipes.map(recipe => (
